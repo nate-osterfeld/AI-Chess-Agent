@@ -22,6 +22,8 @@ from agents import (
     RunContextWrapper,
     InputGuardrailTripwireTriggered,
     input_guardrail,
+    output_guardrail,
+    OutputGuardrailTripwireTriggered,
 )
 from agents.extensions.handoff_prompt import RECOMMENDED_PROMPT_PREFIX
 
@@ -266,6 +268,34 @@ consult_puzzle_designer = puzzle_designer_agent.as_tool(
     tool_description="Consult the Tactical Puzzle Designer Agent to compare a blunder against Stockfish's best move and log the tactical theme.",
 )
 
+class SpoilerCheck(BaseModel):
+    reveals_answer: bool
+    reasoning: str
+
+
+spoiler_guardrail_agent = Agent(
+    name="Spoiler Guardrail",
+    instructions=(
+        "You check chess puzzle text. "
+        "Each puzzle has a problem_markdown (the hint) and a solution_markdown (the answer). "
+        "Set reveals_answer to true if any problem_markdown names the exact best move "
+        "given in its solution_markdown. "
+        "Set reveals_answer to false if every problem_markdown only gives a hint."
+    ),
+    output_type=SpoilerCheck,
+    model=azure_model,
+)
+
+
+@output_guardrail
+async def spoiler_guardrail(ctx: RunContextWrapper, agent: Agent, output) -> GuardrailFunctionOutput:
+    result = await Runner.run(spoiler_guardrail_agent, str(output), context=ctx.context)
+    return GuardrailFunctionOutput(
+        output_info=result.final_output,
+        tripwire_triggered=result.final_output.reveals_answer,
+    )
+
+
 # Orchestrator 1: Structured Full-Game & Puzzle Report Orchestrator
 analysis_orchestrator = Agent(
     name="Head Coach Orchestrator",
@@ -279,6 +309,7 @@ analysis_orchestrator = Agent(
     - `solution_markdown`: Reveal Stockfish's `best_move`, include the refutation/continuation discovered by `consult_puzzle_designer`, and state the key takeaway.""",
     tools=[consult_game_analyst, consult_puzzle_designer],
     output_type=CoachingResponse,
+    output_guardrails=[spoiler_guardrail],
     model=azure_model,
 )
 
@@ -445,8 +476,16 @@ async def analyze_game(data: GameInput):
         f"3. Return the complete `CoachingResponse` with `overview_markdown`, `white_puzzles`, and `black_puzzles`."
     )
 
-    result = await Runner.run(analysis_orchestrator, prompt)
-    structured_output: CoachingResponse = result.final_output
+    try:
+        result = await Runner.run(analysis_orchestrator, prompt)
+        structured_output: CoachingResponse = result.final_output
+    except OutputGuardrailTripwireTriggered:
+        CURRENT_RUN_TOOL_LOG.append("Spoiler Guardrail -> tripwire triggered")
+        structured_output = CoachingResponse(
+            overview_markdown="Coaching text was hidden because it gave away a puzzle answer. Try the puzzles below.",
+            white_puzzles=[],
+            black_puzzles=[],
+        )
 
     for i, b in enumerate(white_blunders):
         if i < len(structured_output.white_puzzles):
