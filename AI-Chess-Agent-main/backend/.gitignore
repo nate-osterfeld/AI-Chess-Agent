@@ -1,0 +1,15 @@
+venv/
+.env
+
+__pycache__/
+*.py[cod]
+*$py.class
+
+stockfish*
+*.exe
+
+# Runtime files created by the app (never commit these)
+chess_coach_memory.db
+training_log.txt
+flagged_messages.txt
+.pytest_cache/
