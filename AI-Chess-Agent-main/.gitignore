@@ -1,0 +1,31 @@
+.DS_Store
+.env
+.env
+.env.*
+!.env.example
+ 
+# OS junk
+.DS_Store
+Thumbs.db
+ 
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+ 
+# Node / frontend
+node_modules/
+dist/
+ 
+# Stockfish binary
+stockfish*
+*.exe
+ 
+# Runtime files created by the app
+chess_coach_memory.db
+training_log.txt
+flagged_messages.txt
+ 
